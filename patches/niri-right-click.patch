@@ -14,7 +14,7 @@
      pub fn new(theme: &str, size: u8) -> Self {
          Self::ensure_env(theme, size);
  
-+        let momo = theme == "MomoNeko";
++        let momo = matches!(theme, "MomoNeko" | "TangHe" | "TangHePop");
          let theme = CursorTheme::load(theme);
  
          Self {
@@ -28,7 +28,7 @@
      /// Reload the cursor theme.
      pub fn reload(&mut self, theme: &str, size: u8) {
          Self::ensure_env(theme, size);
-+        self.momo = theme == "MomoNeko";
++        self.momo = matches!(theme, "MomoNeko" | "TangHe" | "TangHePop");
 +        self.right_down = false;
 +        self.feedback_until = None;
          self.theme = CursorTheme::load(theme);
