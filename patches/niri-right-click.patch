@@ -1,0 +1,86 @@
+--- a/src/cursor.rs
++++ b/src/cursor.rs
+@@ -32,6 +32,9 @@
+ }
+ 
+ pub struct CursorManager {
++    momo: bool,
++    right_down: bool,
++    feedback_until: Option<std::time::Instant>,
+     theme: CursorTheme,
+     size: u8,
+     current_cursor: CursorImageStatus,
+@@ -42,9 +45,13 @@
+     pub fn new(theme: &str, size: u8) -> Self {
+         Self::ensure_env(theme, size);
+ 
++        let momo = theme == "MomoNeko";
+         let theme = CursorTheme::load(theme);
+ 
+         Self {
++            momo,
++            right_down: false,
++            feedback_until: None,
+             theme,
+             size,
+             current_cursor: CursorImageStatus::default_named(),
+@@ -55,6 +62,9 @@
+     /// Reload the cursor theme.
+     pub fn reload(&mut self, theme: &str, size: u8) {
+         Self::ensure_env(theme, size);
++        self.momo = theme == "MomoNeko";
++        self.right_down = false;
++        self.feedback_until = None;
+         self.theme = CursorTheme::load(theme);
+         self.size = size;
+         self.named_cursor_cache.get_mut().clear();
+@@ -69,8 +79,26 @@
+         }
+     }
+ 
++    // Only change rendering. The client can still update its own cursor while held.
++    pub fn right_feedback(&mut self, down: bool) -> Option<std::time::Duration> {
++        if !self.momo { return None; }
++        self.right_down = down;
++        let now = std::time::Instant::now();
++        if down {
++            self.feedback_until = Some(now + std::time::Duration::from_millis(200));
++            None
++        } else {
++            self.feedback_until.and_then(|until| until.checked_duration_since(now))
++        }
++    }
++
+     /// Get the current rendering cursor.
+     pub fn get_render_cursor(&self, scale: i32) -> RenderCursor {
++        if self.momo && !matches!(self.current_cursor, CursorImageStatus::Hidden)
++            && (self.right_down || self.feedback_until.is_some_and(|t| std::time::Instant::now() < t))
++        {
++            return self.get_render_cursor_named(CursorIcon::ContextMenu, scale);
++        }
+         match self.current_cursor.clone() {
+             CursorImageStatus::Hidden => RenderCursor::Hidden,
+             CursorImageStatus::Surface(surface) => {
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -3751,6 +3751,20 @@
+ 
+         let button_state = event.state();
+ 
++        if button_code == 0x111 {
++            let down = button_state == ButtonState::Pressed && !self.niri.is_locked();
++            if let Some(delay) = self.niri.cursor_manager.right_feedback(down) {
++                let _ = self.niri.event_loop.insert_source(
++                    Timer::from_duration(delay),
++                    |_, _, state| {
++                        state.niri.queue_redraw_all();
++                        TimeoutAction::Drop
++                    },
++                );
++            }
++            self.niri.queue_redraw_all();
++        }
++
+         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+ 
+         let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
